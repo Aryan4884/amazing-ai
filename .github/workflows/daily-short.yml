@@ -1,0 +1,94 @@
+name: Daily Short
+
+on:
+  schedule:
+    # 12:30 UTC = 18:00 IST. Edit to taste (GitHub cron is UTC and can run a few minutes late).
+    - cron: "30 12 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build the video but do NOT upload or record history"
+        type: boolean
+        default: true
+      privacy:
+        description: "YouTube privacy status for the upload"
+        type: choice
+        options: [public, unlisted, private]
+        default: private
+      force:
+        description: "Post even if a Short was already posted today"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write # needed to commit data/history.json
+
+concurrency:
+  group: daily-short
+  cancel-in-progress: false
+
+env:
+  DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+  FORCE: ${{ github.event.inputs.force || 'false' }}
+  PRIVACY: ${{ github.event.inputs.privacy || vars.YT_PRIVACY || 'public' }}
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install ffmpeg and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+
+      - name: Generate and post the Short
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          POLLINATIONS_TOKEN: ${{ secrets.POLLINATIONS_TOKEN }}
+          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
+          FACTCHECK_MODEL: ${{ vars.FACTCHECK_MODEL }}
+          TTS_VOICE: ${{ vars.TTS_VOICE }}
+        run: |
+          args=(--privacy "$PRIVACY")
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          if [ "$FORCE" = "true" ]; then args+=(--force); fi
+          python -m bot.main "${args[@]}"
+
+      - name: Keep the video and script as an artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: short-${{ github.run_id }}
+          path: |
+            output/short.mp4
+            output/script.json
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Commit posting history
+        if: success() && env.DRY_RUN != 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/history.json
+          if git diff --cached --quiet; then
+            echo "No history change to commit."
+            exit 0
+          fi
+          git commit -m "chore: record posted short [skip ci]"
+          git pull --rebase --autostash
+          git push

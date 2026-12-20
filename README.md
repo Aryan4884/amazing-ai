@@ -1,0 +1,64 @@
+# amazing-ai
+
+A GitHub Actions bot that posts one AI-generated "amazing fact" YouTube Short every day.
+
+**Pipeline** (`python -m bot.main`)
+
+1. **Script + fact-check** – Claude writes a 5-8 scene script as structured output. A second Claude call (temperature 0, skeptical prompt) checks every claim; failures are fed back and the script is regenerated (up to 4 attempts). Past topics from `data/history.json` are passed in and also checked in code, so facts don't repeat.
+2. **Images** – one vertical image per scene from Pollinations (a plain gradient is used if a single image fails; the run aborts if more than 2 fail).
+3. **Voice** – `edge-tts` narration with word-level timestamps. If it runs past 55 s it is re-synthesised faster.
+4. **Video** – ffmpeg: Ken Burns zoom per scene, scenes timed to the narration, word-by-word highlighted captions burned in. 1080x1920, under 60 s.
+5. **Upload** – YouTube Data API v3 (`#Shorts`, AI-generated disclosure).
+6. **History** – the workflow commits the updated `data/history.json` back to the repo.
+
+## One-time setup
+
+### 1. Anthropic API key
+Create a key at <https://console.anthropic.com> and add it as the repo secret `ANTHROPIC_API_KEY`.
+
+### 2. YouTube OAuth credentials
+1. In [Google Cloud Console](https://console.cloud.google.com), create a project and enable **YouTube Data API v3**.
+2. Configure the OAuth consent screen, then create an **OAuth client ID** of type **Desktop app** and download the JSON.
+3. **Publish the consent screen** (set status to *In production*). While it is in *Testing*, refresh tokens expire after 7 days and the bot will start failing.
+4. Locally run:
+   ```bash
+   pip install google-auth-oauthlib
+   python scripts/get_youtube_token.py path/to/client_secret.json
+   ```
+   Sign in with the Google account that owns the channel. Add the printed values as repo secrets: `YT_CLIENT_ID`, `YT_CLIENT_SECRET`, `YT_REFRESH_TOKEN`.
+
+> **Heads-up:** YouTube has restricted `videos.insert` uploads from API projects that haven't passed its compliance audit: they are locked to *private*. If your uploads stay private even with `public` selected, apply for the audit via YouTube's API Services form. Check the current YouTube API docs for the latest policy.
+
+### 3. Repo settings
+- **Settings → Actions → General → Workflow permissions**: allow *Read and write permissions* (needed to commit the history file).
+- Optional repo variables (**Settings → Secrets and variables → Actions → Variables**): `YT_PRIVACY` (default `public`), `CLAUDE_MODEL`, `FACTCHECK_MODEL`, `TTS_VOICE`.
+- Optional secret `POLLINATIONS_TOKEN` if the Pollinations API starts requiring a key.
+
+## Running it
+
+**Always start with a dry run:** *Actions → Daily Short → Run workflow*. `dry_run` defaults to **true**: it builds the video and attaches `short.mp4` and `script.json` as a downloadable artifact without uploading anything. When you're happy, run it again with `dry_run` off and `privacy: private`, check the upload in YouTube Studio, then let the schedule take over.
+
+The schedule is `30 12 * * *` UTC (18:00 IST); change it in `.github/workflows/daily-short.yml`.
+
+Local run:
+```bash
+pip install -r requirements.txt   # also needs ffmpeg and a bold sans font (DejaVu Sans)
+cp .env.example .env              # fill in, then: export $(grep -v '^#' .env | xargs)
+python -m bot.main --dry-run
+```
+
+## Layout
+
+```
+bot/                 pipeline modules (scriptgen, images, voice, align, captions, video, youtube, history, main)
+data/history.json    posted topics/facts (committed by the workflow)
+scripts/get_youtube_token.py   one-time OAuth helper
+tests/               offline unit tests (pytest)
+.github/workflows/   daily-short.yml (the bot), ci.yml (tests)
+```
+
+## Notes
+
+- The fact-check is a second model pass over its own knowledge, not a web lookup. It catches many errors but not all; spot-check early uploads, and consider setting `FACTCHECK_MODEL` to a stronger model.
+- GitHub disables scheduled workflows in repos with no activity for 60 days; the daily history commit keeps this one active.
+- Failed runs leave the video and script in the run's artifacts for 7 days.

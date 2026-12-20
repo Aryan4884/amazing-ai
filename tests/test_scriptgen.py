@@ -1,0 +1,39 @@
+from bot import scriptgen
+
+
+def _draft(n_scenes=6, words_per_scene=18):
+    return {
+        "topic": "honey",
+        "fact": "Honey never spoils.",
+        "title": "Honey never spoils",
+        "scenes": [
+            {"narration": " ".join(["word"] * words_per_scene), "image_prompt": "a jar of golden honey"}
+            for _ in range(n_scenes)
+        ],
+    }
+
+
+def test_valid_draft_has_no_problems():
+    assert scriptgen.validate(_draft()) == []
+
+
+def test_too_few_scenes_rejected():
+    assert scriptgen.validate(_draft(n_scenes=2))
+
+
+def test_word_count_bounds_enforced():
+    assert scriptgen.validate(_draft(words_per_scene=3))
+    assert scriptgen.validate(_draft(words_per_scene=40))
+
+
+def test_missing_image_prompt_rejected():
+    d = _draft()
+    d["scenes"][0]["image_prompt"] = " "
+    assert scriptgen.validate(d)
+
+
+def test_narration_joins_scenes_in_order():
+    d = _draft(n_scenes=2, words_per_scene=1)
+    d["scenes"][0]["narration"] = "First."
+    d["scenes"][1]["narration"] = "Second."
+    assert scriptgen.narration_of(d) == "First. Second."

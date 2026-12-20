@@ -1,0 +1,73 @@
+"""Central configuration. Tunables are constants here or environment variables."""
+import os
+from pathlib import Path
+
+
+def _env(name: str, default: str) -> str:
+    """Like os.getenv, but treats an empty value (common in CI) as unset."""
+    return os.getenv(name) or default
+
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = ROOT / "data"
+HISTORY_FILE = DATA_DIR / "history.json"
+OUTPUT_DIR = ROOT / "output"
+WORK_DIR = OUTPUT_DIR / "work"
+FINAL_VIDEO = OUTPUT_DIR / "short.mp4"
+
+# --- Claude ---------------------------------------------------------------
+CLAUDE_MODEL = _env("CLAUDE_MODEL", "claude-sonnet-5-5")
+# Use a different (e.g. stronger) model for the fact-check pass if you like.
+FACTCHECK_MODEL = _env("FACTCHECK_MODEL", CLAUDE_MODEL)
+MAX_SCRIPT_ATTEMPTS = int(_env("MAX_SCRIPT_ATTEMPTS", "4"))
+HISTORY_PROMPT_SIZE = 150  # how many past topics to show Claude
+
+# --- Script limits --------------------------------------------------------
+MIN_WORDS = 85
+MAX_WORDS = 135
+MIN_SCENES = 5
+MAX_SCENES = 8
+
+# --- Video ----------------------------------------------------------------
+WIDTH = 1080
+HEIGHT = 1920
+FPS = 30
+MAX_AUDIO_SECONDS = 55.0       # narration is sped up if it runs longer
+TAIL_SECONDS = 0.5             # silence/visual hold after the last word
+HARD_MAX_VIDEO_SECONDS = 59.0  # Shorts must stay under 60s
+
+# --- Voice (edge-tts) -----------------------------------------------------
+VOICE = _env("TTS_VOICE", "en-US-AndrewNeural")
+VOICE_RATE_PERCENT = int(_env("TTS_RATE_PERCENT", "0"))
+MAX_RATE_PERCENT = 35
+
+# --- Images (Pollinations) ------------------------------------------------
+POLLINATIONS_MODEL = _env("POLLINATIONS_MODEL", "flux")
+POLLINATIONS_TOKEN = _env("POLLINATIONS_TOKEN", "")  # optional
+# If more than this many scenes fall back to a plain gradient, abort instead
+# of uploading an ugly video.
+MAX_FALLBACK_IMAGES = int(_env("MAX_FALLBACK_IMAGES", "2"))
+
+# --- Captions -------------------------------------------------------------
+FONT_NAME = _env("CAPTION_FONT", "DejaVu Sans")
+
+# --- YouTube --------------------------------------------------------------
+YT_CATEGORY_ID = _env("YT_CATEGORY_ID", "27")  # 27 = Education
+YT_DISCLOSE_SYNTHETIC = _env("YT_DISCLOSE_SYNTHETIC", "true").lower() == "true"
+
+CATEGORIES = [
+    "space and astronomy",
+    "the ocean and marine life",
+    "the human body",
+    "animals and insects",
+    "ancient and modern history",
+    "physics and everyday science",
+    "food and cooking science",
+    "geography and the planet Earth",
+    "technology and inventions",
+    "psychology and the brain",
+    "plants and fungi",
+    "language and words",
+    "weather and natural phenomena",
+    "mathematics and numbers",
+]
