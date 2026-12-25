@@ -14,6 +14,8 @@ def _png(size=(64, 64), color=(200, 30, 30)):
 
 
 class Resp:
+    text = ""
+
     def __init__(self, status=200, content=b"", headers=None, payload=None):
         self.status_code = status
         self.content = content
@@ -35,6 +37,7 @@ def fast(monkeypatch):
     for k in ("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(images.config, "POLLINATIONS_TOKEN", "")
+    images._disabled.clear()
 
 
 def test_square_image_gets_blur_fill_vertical_frame():
@@ -127,3 +130,34 @@ def test_fetch_all_writes_files(monkeypatch, tmp_path):
     paths = images.fetch_all(["a", "b"], tmp_path)
     assert [p.name for p in paths] == ["scene_00.jpg", "scene_01.jpg"]
     assert Image.open(paths[0]).size == (config.WIDTH, config.HEIGHT)
+
+
+def test_cloudflare_400_disables_provider_after_one_call(monkeypatch):
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "a")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "t")
+    cf_calls = []
+
+    def fake_post(*a, **k):
+        cf_calls.append(1)
+        r = Resp(400)
+        r.text = "bad param"
+        return r
+
+    monkeypatch.setattr(images.requests, "post", fake_post)
+    monkeypatch.setattr(images.requests, "get", lambda *a, **k: Resp(content=_png()))
+    assert images._generate_one("a", 1) is not None
+    assert images._generate_one("b", 2) is not None
+    assert len(cf_calls) == 1  # not retried, not tried again for the next image
+    assert "cloudflare" in images._disabled
+
+
+def test_cloudflare_request_has_no_seed(monkeypatch):
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "a")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "t")
+    sent = {}
+    monkeypatch.setattr(
+        images.requests, "post",
+        lambda url, headers=None, json=None, **k: (sent.update(b=json), Resp(content=_png(), headers={"content-type": "image/png"}))[1],
+    )
+    images._fetch_cloudflare("x", 123)
+    assert set(sent["b"]) == {"prompt", "steps"}

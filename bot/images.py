@@ -31,6 +31,13 @@ KEYLESS_SIZE = (576, 1024)    # the classic API scales requests to fit a 768x768
 _last_pollinations = 0.0
 
 
+class FatalProvider(Exception):
+    """A non-retryable provider error (bad request, bad credentials). Skip the provider for this run."""
+
+
+_disabled: set[str] = set()
+
+
 class RateLimited(Exception):
     def __init__(self, wait: float):
         super().__init__(f"rate limited; retry in {wait:.0f}s")
@@ -55,9 +62,9 @@ def _fetch_cloudflare(prompt: str, seed: int) -> Image.Image:
         f"https://api.cloudflare.com/client/v4/accounts/"
         f"{os.environ['CLOUDFLARE_ACCOUNT_ID']}/ai/run/{model}"
     )
-    body: dict = {"prompt": f"{prompt.strip()}. {STYLE}"[:2000], "seed": seed}
+    body: dict = {"prompt": f"{prompt.strip()}. {STYLE}"[:2000]}
     if "flux" in model:
-        body["steps"] = 4  # FLUX schnell: prompt/steps/seed only (square output)
+        body["steps"] = 4  # FLUX schnell documents only prompt + steps (square output)
     else:
         body.update(width=768, height=1344)  # e.g. SDXL lightning supports a vertical size
     resp = requests.post(
@@ -68,6 +75,8 @@ def _fetch_cloudflare(prompt: str, seed: int) -> Image.Image:
     )
     if resp.status_code == 429:
         raise RateLimited(float(resp.headers.get("retry-after", 20)))
+    if resp.status_code in (400, 401, 403, 404, 422):
+        raise FatalProvider(f"Cloudflare HTTP {resp.status_code}: {getattr(resp, 'text', '')[:400]}")
     resp.raise_for_status()
     if "json" in resp.headers.get("content-type", ""):
         data = resp.json()
@@ -113,9 +122,10 @@ def _fetch_pollinations(prompt: str, seed: int) -> Image.Image:
 
 def _providers():
     chain = []
-    if _cloudflare_enabled():
+    if _cloudflare_enabled() and "cloudflare" not in _disabled:
         chain.append(("cloudflare", _fetch_cloudflare))
-    chain.append(("pollinations", _fetch_pollinations))
+    if "pollinations" not in _disabled:
+        chain.append(("pollinations", _fetch_pollinations))
     return chain
 
 
@@ -181,6 +191,10 @@ def _generate_one(prompt: str, seed: int, tries: int = 4) -> Image.Image | None:
                 img = fetch(prompt, seed)
                 log.info("Image from %s", name)
                 return img
+            except FatalProvider as exc:
+                log.error("%s disabled for this run: %s", name, exc)
+                _disabled.add(name)
+                break
             except RateLimited as exc:
                 wait = min(exc.wait, 120) + 1
                 log.warning("%s rate limited (attempt %d/%d); waiting %.0fs", name, attempt, tries, wait)
@@ -197,6 +211,7 @@ def _generate_one(prompt: str, seed: int, tries: int = 4) -> Image.Image | None:
 def fetch_all(prompts: list[str], out_dir: Path) -> list[Path]:
     """Download one image per prompt. Raises if too many had to use the fallback."""
     out_dir.mkdir(parents=True, exist_ok=True)
+    _disabled.clear()
     base_seed = random.randint(1, 10_000)
     paths: list[Path] = []
     fallbacks = 0
