@@ -4,7 +4,7 @@ A GitHub Actions bot that posts one AI-generated "amazing fact" YouTube Short ev
 
 **Pipeline** (`python -m bot.main`)
 
-1. **Script + fact-check** – a free LLM (Groq `gpt-oss-120b` by default, or Gemini) writes a 5-8 scene script as JSON. A second call (temperature 0, skeptical prompt; Google Search grounding is used with Gemini) checks every claim; failures are fed back and the script is regenerated (up to 4 attempts). Past topics from `data/history.json` are passed in and also checked in code, so facts don't repeat.
+1. **Script + fact-check** – a free LLM (Groq `gpt-oss-120b` by default, or Gemini) writes a 5-8 scene script as JSON. A second call (temperature 0, skeptical prompt; Google Search grounding is used with Gemini) checks every claim; failures are fed back and the script is regenerated (up to 6 attempts). Past topics from `data/history.json` are passed in and also checked in code, so facts don't repeat.
 2. **Images** – one image per scene. Uses free Cloudflare Workers AI (FLUX) when `CLOUDFLARE_ACCOUNT_ID` + `CLOUDFLARE_API_TOKEN` are set, otherwise Pollinations (keyless mode is limited to ~1 image per 45 s per IP and adds a small logo, so a run takes a few extra minutes). Square images are placed over a blurred vertical background. A plain gradient is used if a single image fails; the run aborts if more than 2 fail.
 3. **Voice** – `edge-tts` narration with word-level timestamps. If it runs past 55 s it is re-synthesised faster.
 4. **Video** – ffmpeg: Ken Burns zoom per scene, scenes timed to the narration, word-by-word highlighted captions burned in. 1080x1920, under 60 s.

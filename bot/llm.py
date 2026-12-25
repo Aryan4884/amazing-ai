@@ -26,6 +26,10 @@ class LLMError(RuntimeError):
         self.status = status
 
 
+class LLMOutputError(LLMError):
+    """The model answered but produced unusable output (e.g. invalid JSON). Worth retrying."""
+
+
 def provider() -> str:
     choice = (os.getenv("LLM_PROVIDER") or "").strip().lower()
     if choice in ("groq", "gemini"):
@@ -136,12 +140,17 @@ def _groq(model: str, system: str, user: str, temperature: float, as_json: bool,
         body["response_format"] = {"type": "json_object"}
     if model.startswith("openai/gpt-oss"):
         body["reasoning_effort"] = "low"  # keeps token use (and the 8K TPM limit) in check
-    data = _post(
-        GROQ_URL,
-        {"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-        body,
-        f"Groq {model}",
-    )
+    try:
+        data = _post(
+            GROQ_URL,
+            {"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+            body,
+            f"Groq {model}",
+        )
+    except LLMError as exc:
+        if exc.status == 400 and "json_validate_failed" in str(exc):
+            raise LLMOutputError(str(exc), exc.status) from exc
+        raise
     choices = data.get("choices") or []
     text = ((choices[0].get("message") or {}).get("content") or "").strip() if choices else ""
     if not text:

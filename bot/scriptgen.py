@@ -1,5 +1,6 @@
 """Gemini-powered script generation plus an independent fact-check pass (free tier)."""
 import datetime as dt
+import json
 import logging
 import re
 
@@ -177,7 +178,14 @@ def create_script(entries: list[dict]) -> dict:
 
     for attempt in range(1, config.MAX_SCRIPT_ATTEMPTS + 1):
         log.info("Script attempt %d/%d (category: %s)", attempt, config.MAX_SCRIPT_ATTEMPTS, category)
-        draft = _generate(category, entries, feedback)
+        try:
+            draft = _generate(category, entries, feedback)
+            if not isinstance(draft, dict):
+                raise ValueError("model returned JSON that is not an object")
+        except (llm.LLMOutputError, json.JSONDecodeError, ValueError) as exc:
+            log.warning("Unusable model output (%s); retrying", str(exc)[:200])
+            feedback.append("Your previous reply was not valid JSON. Reply with strictly valid JSON only.")
+            continue
         topic = draft.get("topic", "unknown")
 
         problems = validate(draft)

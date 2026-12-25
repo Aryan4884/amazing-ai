@@ -169,3 +169,43 @@ def test_groq_has_no_grounding():
         assert llm.supports_grounding() is False
     finally:
         del os.environ["GROQ_API_KEY"]
+
+
+def test_groq_invalid_json_400_is_an_output_error(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "g")
+    monkeypatch.setattr(
+        llm.requests, "post",
+        lambda *a, **k: FakeResp(400, {"error": {"code": "json_validate_failed"}}),
+    )
+    monkeypatch.setattr(FakeResp, "text", '{"error":{"code":"json_validate_failed"}}', raising=False)
+    with pytest.raises(llm.LLMOutputError):
+        llm.generate_json("s", "u", models=["m"])
+
+
+def _good_draft():
+    return {
+        "topic": "honey", "fact": "Honey never spoils.", "title": "Honey never spoils",
+        "scenes": [{"narration": " ".join(["word"] * 18), "image_prompt": "a jar of honey"} for _ in range(6)],
+    }
+
+
+def test_create_script_survives_bad_json_then_succeeds(monkeypatch):
+    outputs = [llm.LLMOutputError("json_validate_failed", 400), ValueError("not an object"), _good_draft()]
+
+    def fake_generate(category, entries, feedback):
+        out = outputs.pop(0)
+        if isinstance(out, Exception):
+            raise out
+        return out
+
+    monkeypatch.setattr(scriptgen, "_generate", fake_generate)
+    monkeypatch.setattr(scriptgen, "_factcheck", lambda d: {"verdict": "pass", "issues": []})
+    result = scriptgen.create_script([])
+    assert result["topic"] == "honey" and result["factcheck"]["verdict"] == "pass"
+
+
+def test_create_script_gives_up_after_max_attempts(monkeypatch):
+    monkeypatch.setattr(scriptgen.config, "MAX_SCRIPT_ATTEMPTS", 2)
+    monkeypatch.setattr(scriptgen, "_generate", lambda *a: (_ for _ in ()).throw(llm.LLMOutputError("bad", 400)))
+    with pytest.raises(RuntimeError):
+        scriptgen.create_script([])

@@ -31,7 +31,7 @@ GEMINI_FACTCHECK_MODELS = [
 ]
 # Verify claims with Google Search grounding; falls back to ungrounded if unavailable.
 FACTCHECK_GROUNDING = _env("FACTCHECK_GROUNDING", "true").lower() == "true"
-MAX_SCRIPT_ATTEMPTS = int(_env("MAX_SCRIPT_ATTEMPTS", "4"))
+MAX_SCRIPT_ATTEMPTS = int(_env("MAX_SCRIPT_ATTEMPTS", "6"))
 HISTORY_PROMPT_SIZE = 150  # how many past topics to show the model
 
 # --- Script limits --------------------------------------------------------
