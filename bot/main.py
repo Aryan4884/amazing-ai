@@ -30,8 +30,17 @@ def main(argv=None) -> int:
     args = parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
-    if not os.getenv("ANTHROPIC_API_KEY"):
-        log.error("ANTHROPIC_API_KEY is not set")
+    required = ["ANTHROPIC_API_KEY"]
+    if not args.dry_run:
+        required += ["YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN"]
+    missing = [name for name in required if not os.getenv(name)]
+    if missing:
+        log.error(
+            "Missing required secrets/env vars: %s. Add them under Settings > Secrets and "
+            "variables > Actions (see README).",
+            ", ".join(missing),
+        )
+        _write_summary([f"**Missing secrets:** {', '.join(missing)}"])
         return 1
 
     entries = history.load()
