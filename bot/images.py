@@ -1,7 +1,15 @@
-"""Scene images from Pollinations, with a gradient fallback so the run never dies on one image."""
+"""Scene images from free providers, with a gradient fallback so one bad image never kills a run.
+
+Provider order (first that works wins, per image):
+  1. Cloudflare Workers AI  - if CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are set (free daily allowance)
+  2. Pollinations           - with POLLINATIONS_TOKEN if set, otherwise the keyless classic endpoint
+                              (one image per ~45 s per IP; we wait as long as the server asks)
+"""
+import base64
 import colorsys
 import io
 import logging
+import os
 import random
 import time
 from pathlib import Path
@@ -15,31 +23,103 @@ from . import config
 log = logging.getLogger(__name__)
 
 STYLE = (
-    "vertical 9:16 composition, cinematic lighting, rich saturated colors, highly detailed, "
-    "photorealistic digital art, no text, no letters, no watermark"
+    "cinematic lighting, rich saturated colors, highly detailed, photorealistic, "
+    "no text, no letters, no watermark"
 )
+POLLINATIONS_MIN_GAP = 46.0   # keyless classic API allows one image per 45 s per IP
+KEYLESS_SIZE = (576, 1024)    # the classic API scales requests to fit a 768x768 area
+_last_pollinations = 0.0
 
 
-def _fetch_pollinations(prompt: str, seed: int) -> Image.Image:
-    full_prompt = f"{prompt.strip()}. {STYLE}"[:900]
-    url = f"https://image.pollinations.ai/prompt/{quote(full_prompt, safe='')}"
-    params = {
-        "width": config.WIDTH,
-        "height": config.HEIGHT,
-        "seed": seed,
-        "model": config.POLLINATIONS_MODEL,
-        "nologo": "true",
-        "private": "true",
-    }
-    headers = {"User-Agent": "amazing-ai-shorts-bot/1.0"}
-    if config.POLLINATIONS_TOKEN:
-        headers["Authorization"] = f"Bearer {config.POLLINATIONS_TOKEN}"
-    resp = requests.get(url, params=params, headers=headers, timeout=180)
-    resp.raise_for_status()
-    img = Image.open(io.BytesIO(resp.content))
+class RateLimited(Exception):
+    def __init__(self, wait: float):
+        super().__init__(f"rate limited; retry in {wait:.0f}s")
+        self.wait = wait
+
+
+def _decode(content: bytes) -> Image.Image:
+    img = Image.open(io.BytesIO(content))
     img.load()  # raises if the payload is not a real image
     return img.convert("RGB")
 
+
+# --- providers ----------------------------------------------------------------
+
+def _cloudflare_enabled() -> bool:
+    return bool(os.getenv("CLOUDFLARE_ACCOUNT_ID") and os.getenv("CLOUDFLARE_API_TOKEN"))
+
+
+def _fetch_cloudflare(prompt: str, seed: int) -> Image.Image:
+    model = config.CF_IMAGE_MODEL
+    url = (
+        f"https://api.cloudflare.com/client/v4/accounts/"
+        f"{os.environ['CLOUDFLARE_ACCOUNT_ID']}/ai/run/{model}"
+    )
+    body: dict = {"prompt": f"{prompt.strip()}. {STYLE}"[:2000], "seed": seed}
+    if "flux" in model:
+        body["steps"] = 4  # FLUX schnell: prompt/steps/seed only (square output)
+    else:
+        body.update(width=768, height=1344)  # e.g. SDXL lightning supports a vertical size
+    resp = requests.post(
+        url,
+        headers={"Authorization": f"Bearer {os.environ['CLOUDFLARE_API_TOKEN']}"},
+        json=body,
+        timeout=180,
+    )
+    if resp.status_code == 429:
+        raise RateLimited(float(resp.headers.get("retry-after", 20)))
+    resp.raise_for_status()
+    if "json" in resp.headers.get("content-type", ""):
+        data = resp.json()
+        b64 = (data.get("result") or {}).get("image")
+        if not data.get("success", True) or not b64:
+            raise RuntimeError(f"Cloudflare returned no image: {str(data)[:300]}")
+        return _decode(base64.b64decode(b64))
+    return _decode(resp.content)
+
+
+def _fetch_pollinations(prompt: str, seed: int) -> Image.Image:
+    global _last_pollinations
+    full_prompt = f"{prompt.strip()}. {STYLE}"[:900]
+    token = config.POLLINATIONS_TOKEN
+    if token:
+        url = f"https://gen.pollinations.ai/image/{quote(full_prompt, safe='')}"
+        params = {
+            "width": config.WIDTH, "height": config.HEIGHT, "seed": seed,
+            "model": config.POLLINATIONS_MODEL, "nologo": "true",
+        }
+        headers = {"Authorization": f"Bearer {token}"}
+    else:
+        gap = POLLINATIONS_MIN_GAP - (time.monotonic() - _last_pollinations)
+        if gap > 0 and _last_pollinations:
+            time.sleep(gap)
+        url = f"https://image.pollinations.ai/prompt/{quote(full_prompt, safe='')}"
+        params = {"width": KEYLESS_SIZE[0], "height": KEYLESS_SIZE[1], "seed": seed}
+        headers = {}
+    headers["User-Agent"] = "amazing-ai-shorts-bot/1.0"
+    try:
+        resp = requests.get(url, params=params, headers=headers, timeout=180)
+    finally:
+        _last_pollinations = time.monotonic()
+    if resp.status_code in (402, 429) and not token:
+        try:
+            wait = float(resp.headers.get("retry-after", POLLINATIONS_MIN_GAP))
+        except ValueError:
+            wait = POLLINATIONS_MIN_GAP
+        raise RateLimited(wait)
+    resp.raise_for_status()
+    return _decode(resp.content)
+
+
+def _providers():
+    chain = []
+    if _cloudflare_enabled():
+        chain.append(("cloudflare", _fetch_cloudflare))
+    chain.append(("pollinations", _fetch_pollinations))
+    return chain
+
+
+# --- composition --------------------------------------------------------------
 
 def _hsv(h: float, s: float, v: float) -> tuple[int, int, int]:
     return tuple(int(c * 255) for c in colorsys.hsv_to_rgb(h, s, v))
@@ -70,12 +150,51 @@ def _fallback_image(seed: int) -> Image.Image:
     return Image.alpha_composite(base, overlay).convert("RGB")
 
 
+def compose_vertical(img: Image.Image) -> Image.Image:
+    """Fit any image into the 9:16 frame.
+
+    Tall images are cropped to fill. Square or wide images (e.g. FLUX) are shown whole,
+    centred over a darkened, blurred copy of themselves so nothing important is cut off.
+    """
+    w, h = img.size
+    size = (config.WIDTH, config.HEIGHT)
+    if w / h <= 0.8:
+        return ImageOps.fit(img, size, method=Image.LANCZOS)
+    background = ImageOps.fit(img, size, method=Image.LANCZOS).filter(ImageFilter.GaussianBlur(40))
+    background = Image.blend(background, Image.new("RGB", size, (0, 0, 0)), 0.35)
+    foreground = img.resize((config.WIDTH, round(h * config.WIDTH / w)), Image.LANCZOS)
+    top = (config.HEIGHT - foreground.height) // 2 - 140  # nudge up, captions sit below centre
+    background.paste(foreground, (0, max(top, 0)))
+    return background
+
+
 def _save(img: Image.Image, path: Path) -> None:
-    fitted = ImageOps.fit(img, (config.WIDTH, config.HEIGHT), method=Image.LANCZOS)
-    fitted.save(path, "JPEG", quality=92)
+    compose_vertical(img).save(path, "JPEG", quality=92)
 
 
-def fetch_all(prompts: list[str], out_dir: Path, tries: int = 3) -> list[Path]:
+# --- driver -------------------------------------------------------------------
+
+def _generate_one(prompt: str, seed: int, tries: int = 4) -> Image.Image | None:
+    for name, fetch in _providers():
+        for attempt in range(1, tries + 1):
+            try:
+                img = fetch(prompt, seed)
+                log.info("Image from %s", name)
+                return img
+            except RateLimited as exc:
+                wait = min(exc.wait, 120) + 1
+                log.warning("%s rate limited (attempt %d/%d); waiting %.0fs", name, attempt, tries, wait)
+                if attempt < tries:
+                    time.sleep(wait)
+            except Exception as exc:
+                log.warning("%s attempt %d/%d failed: %s", name, attempt, tries, exc)
+                if attempt < tries:
+                    time.sleep(5 * attempt)
+        log.warning("Giving up on %s for this image", name)
+    return None
+
+
+def fetch_all(prompts: list[str], out_dir: Path) -> list[Path]:
     """Download one image per prompt. Raises if too many had to use the fallback."""
     out_dir.mkdir(parents=True, exist_ok=True)
     base_seed = random.randint(1, 10_000)
@@ -85,22 +204,14 @@ def fetch_all(prompts: list[str], out_dir: Path, tries: int = 3) -> list[Path]:
     for i, prompt in enumerate(prompts):
         seed = base_seed + i
         path = out_dir / f"scene_{i:02d}.jpg"
-        img = None
-        for attempt in range(1, tries + 1):
-            try:
-                img = _fetch_pollinations(prompt, seed)
-                break
-            except Exception as exc:
-                log.warning("Image %d attempt %d/%d failed: %s", i + 1, attempt, tries, exc)
-                if attempt < tries:
-                    time.sleep(5 * attempt * attempt)
+        img = _generate_one(prompt, seed)
         if img is None:
             fallbacks += 1
             log.warning("Using gradient fallback for scene %d", i + 1)
             img = _fallback_image(seed)
         _save(img, path)
         paths.append(path)
-        time.sleep(1)  # be polite to the free service
+        time.sleep(1)
 
     if fallbacks > config.MAX_FALLBACK_IMAGES:
         raise RuntimeError(

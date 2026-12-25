@@ -53,9 +53,13 @@ VOICE = _env("TTS_VOICE", "en-US-AndrewNeural")
 VOICE_RATE_PERCENT = int(_env("TTS_RATE_PERCENT", "0"))
 MAX_RATE_PERCENT = 35
 
-# --- Images (Pollinations) ------------------------------------------------
+# --- Images ---------------------------------------------------------------
+# Cloudflare Workers AI (free daily allowance) is used when CLOUDFLARE_ACCOUNT_ID and
+# CLOUDFLARE_API_TOKEN are set. FLUX schnell returns square images (composited onto a vertical
+# frame); an SDXL model such as @cf/bytedance/stable-diffusion-xl-lightning is natively vertical.
+CF_IMAGE_MODEL = _env("CF_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell")
 POLLINATIONS_MODEL = _env("POLLINATIONS_MODEL", "flux")
-POLLINATIONS_TOKEN = _env("POLLINATIONS_TOKEN", "")  # optional
+POLLINATIONS_TOKEN = _env("POLLINATIONS_TOKEN", "")  # optional key from enter.pollinations.ai
 # If more than this many scenes fall back to a plain gradient, abort instead
 # of uploading an ugly video.
 MAX_FALLBACK_IMAGES = int(_env("MAX_FALLBACK_IMAGES", "2"))
