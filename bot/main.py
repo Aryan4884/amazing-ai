@@ -30,7 +30,7 @@ def main(argv=None) -> int:
     args = parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
-    required = ["ANTHROPIC_API_KEY"]
+    required = ["GEMINI_API_KEY"]
     if not args.dry_run:
         required += ["YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN"]
     missing = [name for name in required if not os.getenv(name)]

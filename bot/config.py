@@ -15,12 +15,16 @@ OUTPUT_DIR = ROOT / "output"
 WORK_DIR = OUTPUT_DIR / "work"
 FINAL_VIDEO = OUTPUT_DIR / "short.mp4"
 
-# --- Claude ---------------------------------------------------------------
-CLAUDE_MODEL = _env("CLAUDE_MODEL", "claude-sonnet-5-5")
-# Use a different (e.g. stronger) model for the fact-check pass if you like.
-FACTCHECK_MODEL = _env("FACTCHECK_MODEL", CLAUDE_MODEL)
+# --- LLM (Gemini free tier) -----------------------------------------------
+# Comma-separated; models are tried in order if one is unavailable or out of quota.
+GEMINI_MODELS = [m.strip() for m in _env("GEMINI_MODEL", "gemini-2.5-flash,gemini-2.5-flash-lite").split(",") if m.strip()]
+GEMINI_FACTCHECK_MODELS = [
+    m.strip() for m in _env("GEMINI_FACTCHECK_MODEL", ",".join(GEMINI_MODELS)).split(",") if m.strip()
+]
+# Verify claims with Google Search grounding; falls back to ungrounded if unavailable.
+FACTCHECK_GROUNDING = _env("FACTCHECK_GROUNDING", "true").lower() == "true"
 MAX_SCRIPT_ATTEMPTS = int(_env("MAX_SCRIPT_ATTEMPTS", "4"))
-HISTORY_PROMPT_SIZE = 150  # how many past topics to show Claude
+HISTORY_PROMPT_SIZE = 150  # how many past topics to show the model
 
 # --- Script limits --------------------------------------------------------
 MIN_WORDS = 85

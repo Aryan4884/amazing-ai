@@ -4,7 +4,7 @@ A GitHub Actions bot that posts one AI-generated "amazing fact" YouTube Short ev
 
 **Pipeline** (`python -m bot.main`)
 
-1. **Script + fact-check** – Claude writes a 5-8 scene script as structured output. A second Claude call (temperature 0, skeptical prompt) checks every claim; failures are fed back and the script is regenerated (up to 4 attempts). Past topics from `data/history.json` are passed in and also checked in code, so facts don't repeat.
+1. **Script + fact-check** – Gemini (free tier) writes a 5-8 scene script as structured JSON. A second call (temperature 0, skeptical prompt, verified with Google Search grounding when the free tier allows it) checks every claim; failures are fed back and the script is regenerated (up to 4 attempts). Past topics from `data/history.json` are passed in and also checked in code, so facts don't repeat.
 2. **Images** – one vertical image per scene from Pollinations (a plain gradient is used if a single image fails; the run aborts if more than 2 fail).
 3. **Voice** – `edge-tts` narration with word-level timestamps. If it runs past 55 s it is re-synthesised faster.
 4. **Video** – ffmpeg: Ken Burns zoom per scene, scenes timed to the narration, word-by-word highlighted captions burned in. 1080x1920, under 60 s.
@@ -13,8 +13,8 @@ A GitHub Actions bot that posts one AI-generated "amazing fact" YouTube Short ev
 
 ## One-time setup
 
-### 1. Anthropic API key
-Create a key at <https://console.anthropic.com> and add it as the repo secret `ANTHROPIC_API_KEY`.
+### 1. Gemini API key (free)
+Create a key at <https://aistudio.google.com/apikey> (no credit card) and add it as the repo secret `GEMINI_API_KEY`. The free tier is rate-limited, which is plenty for one Short a day. Note that Google may use free-tier prompts to improve its products; the bot only sends public trivia topics, never personal data.
 
 ### 2. YouTube OAuth credentials
 1. In [Google Cloud Console](https://console.cloud.google.com), create a project and enable **YouTube Data API v3**.
@@ -31,7 +31,7 @@ Create a key at <https://console.anthropic.com> and add it as the repo secret `A
 
 ### 3. Repo settings
 - **Settings → Actions → General → Workflow permissions**: allow *Read and write permissions* (needed to commit the history file).
-- Optional repo variables (**Settings → Secrets and variables → Actions → Variables**): `YT_PRIVACY` (default `public`), `CLAUDE_MODEL`, `FACTCHECK_MODEL`, `TTS_VOICE`.
+- Optional repo variables (**Settings → Secrets and variables → Actions → Variables**): `YT_PRIVACY` (default `public`), `GEMINI_MODEL` (comma-separated list, tried in order), `GEMINI_FACTCHECK_MODEL`, `FACTCHECK_GROUNDING` (`true`/`false`), `TTS_VOICE`.
 - Optional secret `POLLINATIONS_TOKEN` if the Pollinations API starts requiring a key.
 
 ## Running it
@@ -59,6 +59,7 @@ tests/               offline unit tests (pytest)
 
 ## Notes
 
-- The fact-check is a second model pass over its own knowledge, not a web lookup. It catches many errors but not all; spot-check early uploads, and consider setting `FACTCHECK_MODEL` to a stronger model.
+- The fact-check is a second model pass (with Google Search grounding when available, otherwise from the model's own knowledge). It catches many errors but not all; spot-check early uploads.
+- Everything here is free: Gemini free tier, Pollinations, edge-tts, ffmpeg, the YouTube Data API quota (an upload costs 1,600 of the default 10,000 daily units) and GitHub Actions on a public repo. Free tiers change, so if a step starts failing with HTTP 429/403, check that provider's current limits.
 - GitHub disables scheduled workflows in repos with no activity for 60 days; the daily history commit keeps this one active.
 - Failed runs leave the video and script in the run's artifacts for 7 days.

@@ -1,10 +1,9 @@
-"""Claude-powered script generation plus an independent fact-check pass."""
+"""Gemini-powered script generation plus an independent fact-check pass (free tier)."""
 import datetime as dt
 import logging
+import re
 
-import anthropic
-
-from . import align, config, history
+from . import align, config, history, llm
 
 log = logging.getLogger(__name__)
 
@@ -29,69 +28,48 @@ the narration of that scene.
 - Never ask for text, letters, numbers, logos, captions or real identifiable people.
 
 Packaging
+- topic: 2-5 word subject of the fact, e.g. "octopus hearts".
+- fact: the single core fact as one precise sentence.
 - title: curiosity-driven, under 60 characters, no hashtags, accurate (no false clickbait).
 - description: two short sentences summarising the fact.
 - tags: 6 to 10 lowercase tags.
 
-Always deliver the result by calling the submit_short tool."""
+Reply with a single JSON object matching the requested schema and nothing else."""
 
 FACTCHECK_SYSTEM = """You are a meticulous, skeptical fact-checker for an educational trivia \
 channel. You receive the narration of a short video. Identify every factual claim (including \
 numbers, dates, comparisons and cause-and-effect statements) and judge each against well-established \
-knowledge.
+knowledge{grounding_note}.
 
-Return verdict "pass" only if every claim is accurate and not overstated. Return "fail" if any \
-claim is false, outdated, a common myth, misleading, disputed, or if you are not at least 95% \
-confident it is correct. Also fail anything that gives medical or financial advice or is politically \
-charged. In `issues`, state each problem precisely and how to fix or avoid it. Always deliver the \
-result by calling the report_verdict tool."""
+Verdict PASS only if every claim is accurate and not overstated. Verdict FAIL if any claim is false, \
+outdated, a common myth, misleading, disputed, or if you are not at least 95% confident it is correct. \
+Also FAIL anything that gives medical or financial advice or is politically charged.
 
-SUBMIT_TOOL = {
-    "name": "submit_short",
-    "description": "Submit the finished YouTube Short package.",
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "topic": {
-                "type": "string",
-                "description": "2-5 word subject of the fact, e.g. 'octopus hearts'.",
-            },
-            "fact": {
-                "type": "string",
-                "description": "The single core fact as one precise sentence.",
-            },
-            "title": {"type": "string"},
-            "scenes": {
-                "type": "array",
-                "minItems": config.MIN_SCENES,
-                "maxItems": config.MAX_SCENES,
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "narration": {"type": "string"},
-                        "image_prompt": {"type": "string"},
-                    },
-                    "required": ["narration", "image_prompt"],
+Format your reply as: one bullet per problem (state precisely what is wrong and how to fix or avoid \
+it; write "none" if there are no problems), then a final line that is exactly `VERDICT: PASS` or \
+`VERDICT: FAIL`."""
+
+SCRIPT_SCHEMA = {
+    "type": "OBJECT",
+    "properties": {
+        "topic": {"type": "STRING"},
+        "fact": {"type": "STRING"},
+        "title": {"type": "STRING"},
+        "scenes": {
+            "type": "ARRAY",
+            "items": {
+                "type": "OBJECT",
+                "properties": {
+                    "narration": {"type": "STRING"},
+                    "image_prompt": {"type": "STRING"},
                 },
+                "required": ["narration", "image_prompt"],
             },
-            "description": {"type": "string"},
-            "tags": {"type": "array", "items": {"type": "string"}},
         },
-        "required": ["topic", "fact", "title", "scenes", "description", "tags"],
+        "description": {"type": "STRING"},
+        "tags": {"type": "ARRAY", "items": {"type": "STRING"}},
     },
-}
-
-VERDICT_TOOL = {
-    "name": "report_verdict",
-    "description": "Report the fact-check result.",
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "verdict": {"type": "string", "enum": ["pass", "fail"]},
-            "issues": {"type": "array", "items": {"type": "string"}},
-        },
-        "required": ["verdict", "issues"],
-    },
+    "required": ["topic", "fact", "title", "scenes", "description", "tags"],
 }
 
 
@@ -132,14 +110,24 @@ def validate(draft: dict) -> list[str]:
     return problems
 
 
-def _tool_input(response, name: str) -> dict:
-    for block in response.content:
-        if block.type == "tool_use" and block.name == name:
-            return block.input
-    raise RuntimeError(f"Model did not call the {name} tool (stop_reason={response.stop_reason})")
+def parse_verdict(text: str) -> dict:
+    """Parse the fact-checker's free-text reply. Anything unclear counts as a fail."""
+    matches = re.findall(r"VERDICT:\s*(PASS|FAIL)", text, flags=re.IGNORECASE)
+    if not matches:
+        return {"verdict": "fail", "issues": ["fact-checker gave no clear verdict"]}
+    verdict = matches[-1].lower()
+    body = re.split(r"VERDICT:", text, flags=re.IGNORECASE)[0]
+    issues = [
+        line.strip(" -*•\t")
+        for line in body.splitlines()
+        if line.strip(" -*•\t") and line.strip(" -*•\t").lower() != "none"
+    ]
+    if verdict == "fail" and not issues:
+        issues = ["unspecified problem"]
+    return {"verdict": verdict, "issues": issues if verdict == "fail" else []}
 
 
-def _generate(client, category: str, entries: list[dict], feedback: list[str]) -> dict:
+def _generate(category: str, entries: list[dict], feedback: list[str]) -> dict:
     parts = [
         f"Today's category: {category}.",
         f"Today's date: {dt.date.today().isoformat()}.",
@@ -155,45 +143,36 @@ def _generate(client, category: str, entries: list[dict], feedback: list[str]) -
             "Earlier drafts today were rejected. Avoid these problems and these topics:\n"
             + "\n".join(f"- {f}" for f in feedback)
         )
-    parts.append("Write today's Short and submit it with the submit_short tool.")
-    response = client.messages.create(
-        model=config.CLAUDE_MODEL,
-        max_tokens=3000,
-        system=GENERATE_SYSTEM,
-        tools=[SUBMIT_TOOL],
-        tool_choice={"type": "tool", "name": "submit_short"},
-        messages=[{"role": "user", "content": "\n\n".join(parts)}],
-    )
-    return _tool_input(response, "submit_short")
+    parts.append("Write today's Short.")
+    return llm.generate_json(GENERATE_SYSTEM, "\n\n".join(parts), SCRIPT_SCHEMA)
 
 
-def _factcheck(client, draft: dict) -> dict:
+def _factcheck(draft: dict) -> dict:
     content = (
         f"Title: {draft['title']}\n"
         f"Core fact: {draft['fact']}\n\n"
         f"Narration:\n{narration_of(draft)}"
     )
-    response = client.messages.create(
-        model=config.FACTCHECK_MODEL,
-        max_tokens=1500,
-        temperature=0.0,
-        system=FACTCHECK_SYSTEM,
-        tools=[VERDICT_TOOL],
-        tool_choice={"type": "tool", "name": "report_verdict"},
-        messages=[{"role": "user", "content": content}],
-    )
-    return _tool_input(response, "report_verdict")
+    if config.FACTCHECK_GROUNDING:
+        try:
+            system = FACTCHECK_SYSTEM.format(
+                grounding_note=" and verify them with Google Search"
+            )
+            return parse_verdict(llm.generate_text(system, content, grounded=True))
+        except (llm.LLMError, KeyError) as exc:
+            log.warning("Grounded fact-check unavailable (%s); using ungrounded check", exc)
+    system = FACTCHECK_SYSTEM.format(grounding_note="")
+    return parse_verdict(llm.generate_text(system, content, grounded=False))
 
 
-def create_script(entries: list[dict], client: anthropic.Anthropic | None = None) -> dict:
+def create_script(entries: list[dict]) -> dict:
     """Generate a script, validate it, and fact-check it. Retries with feedback."""
-    client = client or anthropic.Anthropic(max_retries=3)
     category = pick_category()
     feedback: list[str] = []
 
     for attempt in range(1, config.MAX_SCRIPT_ATTEMPTS + 1):
         log.info("Script attempt %d/%d (category: %s)", attempt, config.MAX_SCRIPT_ATTEMPTS, category)
-        draft = _generate(client, category, entries, feedback)
+        draft = _generate(category, entries, feedback)
         topic = draft.get("topic", "unknown")
 
         problems = validate(draft)
@@ -206,7 +185,7 @@ def create_script(entries: list[dict], client: anthropic.Anthropic | None = None
             feedback.append(f"Draft about '{topic}': {'; '.join(problems)}")
             continue
 
-        verdict = _factcheck(client, draft)
+        verdict = _factcheck(draft)
         if verdict.get("verdict") == "pass":
             log.info("Fact-check passed for '%s'", topic)
             draft["category"] = category

@@ -54,13 +54,14 @@ jobs:
 
       - name: Generate and post the Short
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
           POLLINATIONS_TOKEN: ${{ secrets.POLLINATIONS_TOKEN }}
-          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
-          FACTCHECK_MODEL: ${{ vars.FACTCHECK_MODEL }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          GEMINI_FACTCHECK_MODEL: ${{ vars.GEMINI_FACTCHECK_MODEL }}
+          FACTCHECK_GROUNDING: ${{ vars.FACTCHECK_GROUNDING }}
           TTS_VOICE: ${{ vars.TTS_VOICE }}
         run: |
           args=(--privacy "$PRIVACY")
