@@ -15,7 +15,15 @@ OUTPUT_DIR = ROOT / "output"
 WORK_DIR = OUTPUT_DIR / "work"
 FINAL_VIDEO = OUTPUT_DIR / "short.mp4"
 
-# --- LLM (Gemini free tier) -----------------------------------------------
+# --- LLM (free tiers: Groq or Gemini) ---------------------------------------
+# Provider: set LLM_PROVIDER=groq|gemini, or it picks Groq when GROQ_API_KEY exists.
+# Model lists are comma-separated and tried in order if one is unavailable or out of quota.
+def _models(name: str, default: str) -> list[str]:
+    return [m.strip() for m in _env(name, default).split(",") if m.strip()]
+
+
+GROQ_MODELS = _models("GROQ_MODEL", "openai/gpt-oss-120b,openai/gpt-oss-20b")
+GROQ_FACTCHECK_MODELS = _models("GROQ_FACTCHECK_MODEL", ",".join(GROQ_MODELS))
 # Comma-separated; models are tried in order if one is unavailable or out of quota.
 GEMINI_MODELS = [m.strip() for m in _env("GEMINI_MODEL", "gemini-2.5-flash,gemini-2.5-flash-lite").split(",") if m.strip()]
 GEMINI_FACTCHECK_MODELS = [

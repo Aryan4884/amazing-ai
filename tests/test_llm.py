@@ -19,6 +19,8 @@ def _ok(text):
 
 @pytest.fixture(autouse=True)
 def env(monkeypatch):
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("LLM_PROVIDER", raising=False)
     monkeypatch.setenv("GEMINI_API_KEY", "k")
     monkeypatch.setattr(llm.time, "sleep", lambda s: None)
 
@@ -92,5 +94,78 @@ def test_grounded_factcheck_falls_back_when_unavailable(monkeypatch):
 
     monkeypatch.setattr(scriptgen.llm, "generate_text", fake_text)
     monkeypatch.setattr(scriptgen.config, "FACTCHECK_GROUNDING", True)
+    monkeypatch.setattr(scriptgen.llm, "supports_grounding", lambda: True)
     assert scriptgen._factcheck(draft)["verdict"] == "pass"
     assert calls == [True, False]
+
+
+def _groq_ok(text):
+    return FakeResp(200, {"choices": [{"message": {"content": text}, "finish_reason": "stop"}]})
+
+
+def test_provider_prefers_groq_when_key_present(monkeypatch):
+    assert llm.provider() == "gemini"
+    monkeypatch.setenv("GROQ_API_KEY", "g")
+    assert llm.provider() == "groq"
+    monkeypatch.setenv("LLM_PROVIDER", "gemini")
+    assert llm.provider() == "gemini"
+
+
+def test_groq_json_request_and_parse(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "g")
+    sent = {}
+
+    def fake_post(url, headers=None, json=None, **k):
+        sent.update(url=url, headers=headers, body=json)
+        return _groq_ok('{"topic": "x"}')
+
+    monkeypatch.setattr(llm.requests, "post", fake_post)
+    assert llm.generate_json("s", "u", models=["openai/gpt-oss-120b"]) == {"topic": "x"}
+    assert "groq.com" in sent["url"]
+    assert sent["headers"]["Authorization"] == "Bearer g"
+    assert sent["body"]["response_format"] == {"type": "json_object"}
+    assert sent["body"]["reasoning_effort"] == "low"
+
+
+def test_groq_text_has_no_json_mode_and_skips_reasoning_flag_for_other_models(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "g")
+    sent = {}
+    monkeypatch.setattr(
+        llm.requests, "post", lambda url, headers=None, json=None, **k: (sent.update(b=json), _groq_ok("hi"))[1]
+    )
+    assert llm.generate_text("s", "u", models=["some/other-model"]) == "hi"
+    assert "response_format" not in sent["b"] and "reasoning_effort" not in sent["b"]
+
+
+def test_groq_honours_retry_after_header(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "g")
+    waits, calls = [], []
+    monkeypatch.setattr(llm.time, "sleep", waits.append)
+
+    def fake_post(*a, **k):
+        calls.append(1)
+        if len(calls) == 1:
+            r = FakeResp(429, {})
+            r.headers = {"retry-after": "7"}
+            return r
+        return _groq_ok("ok")
+
+    monkeypatch.setattr(llm.requests, "post", fake_post)
+    assert llm.generate_text("s", "u", models=["m"]) == "ok"
+    assert waits == [8.0]
+
+
+def test_groq_empty_response_raises(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "g")
+    monkeypatch.setattr(llm.requests, "post", lambda *a, **k: _groq_ok(""))
+    with pytest.raises(llm.LLMError):
+        llm.generate_text("s", "u", models=["m"])
+
+
+def test_groq_has_no_grounding():
+    import os
+    os.environ["GROQ_API_KEY"] = "g"
+    try:
+        assert llm.supports_grounding() is False
+    finally:
+        del os.environ["GROQ_API_KEY"]

@@ -34,7 +34,12 @@ Packaging
 - description: two short sentences summarising the fact.
 - tags: 6 to 10 lowercase tags.
 
-Reply with a single JSON object matching the requested schema and nothing else."""
+Reply with a single JSON object and nothing else, shaped exactly like this example (the values \
+here only show the format):
+{"topic": "octopus hearts", "fact": "An octopus has three hearts.", "title": "Why octopuses have 3 hearts", \
+"scenes": [{"narration": "Did you know octopuses have three hearts?", "image_prompt": "A glowing \
+octopus drifting in deep blue water, cinematic lighting, vertical composition"}], \
+"description": "Two short sentences.", "tags": ["octopus", "ocean", "facts"]}"""
 
 FACTCHECK_SYSTEM = """You are a meticulous, skeptical fact-checker for an educational trivia \
 channel. You receive the narration of a short video. Identify every factual claim (including \
@@ -153,7 +158,7 @@ def _factcheck(draft: dict) -> dict:
         f"Core fact: {draft['fact']}\n\n"
         f"Narration:\n{narration_of(draft)}"
     )
-    if config.FACTCHECK_GROUNDING:
+    if config.FACTCHECK_GROUNDING and llm.supports_grounding():
         try:
             system = FACTCHECK_SYSTEM.format(
                 grounding_note=" and verify them with Google Search"

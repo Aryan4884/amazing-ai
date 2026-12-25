@@ -30,10 +30,12 @@ def main(argv=None) -> int:
     args = parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 
-    required = ["GEMINI_API_KEY"]
+    required = []
     if not args.dry_run:
         required += ["YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN"]
     missing = [name for name in required if not os.getenv(name)]
+    if not (os.getenv("GROQ_API_KEY") or os.getenv("GEMINI_API_KEY")):
+        missing.insert(0, "GROQ_API_KEY (or GEMINI_API_KEY)")
     if missing:
         log.error(
             "Missing required secrets/env vars: %s. Add them under Settings > Secrets and "
