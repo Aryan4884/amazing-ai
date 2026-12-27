@@ -84,8 +84,34 @@ def test_cloudflare_binary_response_for_vertical_models(monkeypatch):
 
 
 def test_default_model_order_is_vertical_first():
-    assert "xl-lightning" in images.config.CF_IMAGE_MODELS[0]
-    assert "flux" in images.config.CF_IMAGE_MODELS[1]
+    assert "flux-2-klein" in images.config.CF_IMAGE_MODELS[0]
+    assert "flux-1-schnell" in images.config.CF_IMAGE_MODELS[1]
+
+
+def test_flux2_sends_multipart_with_vertical_size(monkeypatch):
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "a")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "t")
+    sent = {}
+
+    def fake_post(url, headers=None, files=None, json=None, **k):
+        sent.update(url=url, files=files, json=json)
+        b64 = base64.b64encode(_png()).decode()
+        return Resp(headers={"content-type": "application/json"}, payload={"success": True, "result": {"image": b64}})
+
+    monkeypatch.setattr(images.requests, "post", fake_post)
+    img = images._fetch_cloudflare("a cat", 1, model="@cf/black-forest-labs/flux-2-klein-4b")
+    assert img.size == (64, 64)
+    assert sent["json"] is None
+    assert sent["files"]["width"] == (None, "768") and sent["files"]["height"] == (None, "1344")
+    assert "prompt" in sent["files"] and "flux-2-klein-4b" in sent["url"]
+
+
+def test_410_gone_is_fatal_for_that_model(monkeypatch):
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "a")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "t")
+    monkeypatch.setattr(images.requests, "post", lambda *a, **k: Resp(410))
+    with pytest.raises(images.FatalProvider):
+        images._fetch_cloudflare("x", 1, model="@cf/bytedance/stable-diffusion-xl-lightning")
 
 
 def test_keyless_pollinations_waits_for_retry_after_then_succeeds(monkeypatch):

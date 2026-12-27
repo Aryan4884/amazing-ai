@@ -55,11 +55,11 @@ MAX_RATE_PERCENT = 35
 
 # --- Images ---------------------------------------------------------------
 # Cloudflare Workers AI (free daily allowance) is used when CLOUDFLARE_ACCOUNT_ID and
-# CLOUDFLARE_API_TOKEN are set. Comma-separated, tried in order. SDXL lightning is natively vertical
-# (full-screen 9:16); FLUX schnell is better looking but square-only (shown over a blurred background).
+# CLOUDFLARE_API_TOKEN are set. Comma-separated, tried in order. FLUX.2 klein takes a width/height
+# (true full-screen 9:16); FLUX.1 schnell is square-only (shown over a blurred background).
 CF_IMAGE_MODELS = _models(
     "CF_IMAGE_MODEL",
-    "@cf/bytedance/stable-diffusion-xl-lightning,@cf/black-forest-labs/flux-1-schnell",
+    "@cf/black-forest-labs/flux-2-klein-4b,@cf/black-forest-labs/flux-1-schnell",
 )
 POLLINATIONS_MODEL = _env("POLLINATIONS_MODEL", "flux")
 POLLINATIONS_TOKEN = _env("POLLINATIONS_TOKEN", "")  # optional key from enter.pollinations.ai

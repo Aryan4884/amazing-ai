@@ -2,7 +2,7 @@
 
 Provider order (first that works wins, per image):
   1. Cloudflare Workers AI  - if CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are set (free daily allowance);
-                              models from CF_IMAGE_MODEL are tried in order (vertical SDXL first, square FLUX next)
+                              models from CF_IMAGE_MODEL are tried in order (vertical FLUX.2 first, square FLUX.1 next)
   2. Pollinations           - with POLLINATIONS_TOKEN if set, otherwise the keyless classic endpoint
                               (one image per ~45 s per IP; we wait as long as the server asks)
 """
@@ -62,21 +62,22 @@ def _fetch_cloudflare(prompt: str, seed: int, model: str | None = None) -> Image
         f"https://api.cloudflare.com/client/v4/accounts/"
         f"{os.environ['CLOUDFLARE_ACCOUNT_ID']}/ai/run/{model}"
     )
-    body: dict = {"prompt": f"{prompt.strip()}. {STYLE}"[:2000]}
-    if "flux" in model:
-        body["steps"] = 4  # FLUX schnell documents only prompt + steps (square output)
+    text = f"{prompt.strip()}. {STYLE}"[:2000]
+    headers = {"Authorization": f"Bearer {os.environ['CLOUDFLARE_API_TOKEN']}"}
+    if "flux-2" in model:
+        # FLUX.2 takes multipart form data and a size (768x1344 = true full-screen 9:16)
+        fields = {k: (None, str(v)) for k, v in {"prompt": text, "width": 768, "height": 1344}.items()}
+        resp = requests.post(url, headers=headers, files=fields, timeout=180)
     else:
-        # SDXL models take a size: 768x1344 is a native SDXL 9:16 bucket (true full-screen vertical)
-        body.update(width=768, height=1344, negative_prompt=NEGATIVE)
-    resp = requests.post(
-        url,
-        headers={"Authorization": f"Bearer {os.environ['CLOUDFLARE_API_TOKEN']}"},
-        json=body,
-        timeout=180,
-    )
+        body: dict = {"prompt": text}
+        if "flux" in model:
+            body["steps"] = 4  # FLUX.1 schnell documents only prompt + steps (square output)
+        else:
+            body.update(width=768, height=1344, negative_prompt=NEGATIVE)  # SDXL-style models
+        resp = requests.post(url, headers=headers, json=body, timeout=180)
     if resp.status_code == 429:
         raise RateLimited(float(resp.headers.get("retry-after", 20)))
-    if resp.status_code in (400, 401, 403, 404, 422):
+    if resp.status_code in (400, 401, 403, 404, 410, 422):
         raise FatalProvider(f"Cloudflare HTTP {resp.status_code}: {getattr(resp, 'text', '')[:400]}")
     resp.raise_for_status()
     if "json" in resp.headers.get("content-type", ""):
