@@ -1,7 +1,8 @@
 """Scene images from free providers, with a gradient fallback so one bad image never kills a run.
 
 Provider order (first that works wins, per image):
-  1. Cloudflare Workers AI  - if CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are set (free daily allowance)
+  1. Cloudflare Workers AI  - if CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are set (free daily allowance);
+                              models from CF_IMAGE_MODEL are tried in order (vertical SDXL first, square FLUX next)
   2. Pollinations           - with POLLINATIONS_TOKEN if set, otherwise the keyless classic endpoint
                               (one image per ~45 s per IP; we wait as long as the server asks)
 """
@@ -12,6 +13,7 @@ import logging
 import os
 import random
 import time
+from functools import partial
 from pathlib import Path
 from urllib.parse import quote
 
@@ -22,10 +24,8 @@ from . import config
 
 log = logging.getLogger(__name__)
 
-STYLE = (
-    "cinematic lighting, rich saturated colors, highly detailed, photorealistic, "
-    "no text, no letters, no watermark"
-)
+STYLE = "photorealistic, cinematic lighting, vivid colors, highly detailed, vertical composition, subject centered"
+NEGATIVE = "text, letters, words, watermark, logo, signature, blurry, deformed, low quality"
 POLLINATIONS_MIN_GAP = 46.0   # keyless classic API allows one image per 45 s per IP
 KEYLESS_SIZE = (576, 1024)    # the classic API scales requests to fit a 768x768 area
 _last_pollinations = 0.0
@@ -56,8 +56,8 @@ def _cloudflare_enabled() -> bool:
     return bool(os.getenv("CLOUDFLARE_ACCOUNT_ID") and os.getenv("CLOUDFLARE_API_TOKEN"))
 
 
-def _fetch_cloudflare(prompt: str, seed: int) -> Image.Image:
-    model = config.CF_IMAGE_MODEL
+def _fetch_cloudflare(prompt: str, seed: int, model: str | None = None) -> Image.Image:
+    model = model or config.CF_IMAGE_MODELS[0]
     url = (
         f"https://api.cloudflare.com/client/v4/accounts/"
         f"{os.environ['CLOUDFLARE_ACCOUNT_ID']}/ai/run/{model}"
@@ -66,7 +66,8 @@ def _fetch_cloudflare(prompt: str, seed: int) -> Image.Image:
     if "flux" in model:
         body["steps"] = 4  # FLUX schnell documents only prompt + steps (square output)
     else:
-        body.update(width=768, height=1344)  # e.g. SDXL lightning supports a vertical size
+        # SDXL models take a size: 768x1344 is a native SDXL 9:16 bucket (true full-screen vertical)
+        body.update(width=768, height=1344, negative_prompt=NEGATIVE)
     resp = requests.post(
         url,
         headers={"Authorization": f"Bearer {os.environ['CLOUDFLARE_API_TOKEN']}"},
@@ -122,8 +123,11 @@ def _fetch_pollinations(prompt: str, seed: int) -> Image.Image:
 
 def _providers():
     chain = []
-    if _cloudflare_enabled() and "cloudflare" not in _disabled:
-        chain.append(("cloudflare", _fetch_cloudflare))
+    if _cloudflare_enabled():
+        for model in config.CF_IMAGE_MODELS:
+            name = f"cloudflare:{model.rsplit('/', 1)[-1]}"
+            if name not in _disabled:
+                chain.append((name, partial(_fetch_cloudflare, model=model)))
     if "pollinations" not in _disabled:
         chain.append(("pollinations", _fetch_pollinations))
     return chain

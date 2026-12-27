@@ -55,9 +55,12 @@ MAX_RATE_PERCENT = 35
 
 # --- Images ---------------------------------------------------------------
 # Cloudflare Workers AI (free daily allowance) is used when CLOUDFLARE_ACCOUNT_ID and
-# CLOUDFLARE_API_TOKEN are set. FLUX schnell returns square images (composited onto a vertical
-# frame); an SDXL model such as @cf/bytedance/stable-diffusion-xl-lightning is natively vertical.
-CF_IMAGE_MODEL = _env("CF_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell")
+# CLOUDFLARE_API_TOKEN are set. Comma-separated, tried in order. SDXL lightning is natively vertical
+# (full-screen 9:16); FLUX schnell is better looking but square-only (shown over a blurred background).
+CF_IMAGE_MODELS = _models(
+    "CF_IMAGE_MODEL",
+    "@cf/bytedance/stable-diffusion-xl-lightning,@cf/black-forest-labs/flux-1-schnell",
+)
 POLLINATIONS_MODEL = _env("POLLINATIONS_MODEL", "flux")
 POLLINATIONS_TOKEN = _env("POLLINATIONS_TOKEN", "")  # optional key from enter.pollinations.ai
 # If more than this many scenes fall back to a plain gradient, abort instead

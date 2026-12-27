@@ -64,7 +64,7 @@ def test_cloudflare_json_response_is_decoded(monkeypatch):
         return Resp(headers={"content-type": "application/json"}, payload={"success": True, "result": {"image": b64}})
 
     monkeypatch.setattr(images.requests, "post", fake_post)
-    img = images._fetch_cloudflare("a cat", 1)
+    img = images._fetch_cloudflare("a cat", 1, model="@cf/black-forest-labs/flux-1-schnell")
     assert img.size == (64, 64)
     assert "acct" in sent["url"] and sent["headers"]["Authorization"] == "Bearer tok"
     assert sent["body"]["steps"] == 4 and "width" not in sent["body"]
@@ -73,14 +73,19 @@ def test_cloudflare_json_response_is_decoded(monkeypatch):
 def test_cloudflare_binary_response_for_vertical_models(monkeypatch):
     monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "a")
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "t")
-    monkeypatch.setattr(images.config, "CF_IMAGE_MODEL", "@cf/bytedance/stable-diffusion-xl-lightning")
     sent = {}
     monkeypatch.setattr(
         images.requests, "post",
         lambda url, headers=None, json=None, **k: (sent.update(b=json), Resp(content=_png(), headers={"content-type": "image/png"}))[1],
     )
-    assert images._fetch_cloudflare("x", 1).size == (64, 64)
-    assert sent["b"]["height"] == 1344 and "steps" not in sent["b"]
+    assert images._fetch_cloudflare("x", 1, model="@cf/bytedance/stable-diffusion-xl-lightning").size == (64, 64)
+    assert sent["b"]["height"] == 1344 and sent["b"]["width"] == 768 and "steps" not in sent["b"]
+    assert "negative_prompt" in sent["b"]
+
+
+def test_default_model_order_is_vertical_first():
+    assert "xl-lightning" in images.config.CF_IMAGE_MODELS[0]
+    assert "flux" in images.config.CF_IMAGE_MODELS[1]
 
 
 def test_keyless_pollinations_waits_for_retry_after_then_succeeds(monkeypatch):
@@ -147,8 +152,8 @@ def test_cloudflare_400_disables_provider_after_one_call(monkeypatch):
     monkeypatch.setattr(images.requests, "get", lambda *a, **k: Resp(content=_png()))
     assert images._generate_one("a", 1) is not None
     assert images._generate_one("b", 2) is not None
-    assert len(cf_calls) == 1  # not retried, not tried again for the next image
-    assert "cloudflare" in images._disabled
+    assert len(cf_calls) == 2  # each Cloudflare model tried once, never retried or retried on image 2
+    assert len(images._disabled) == 2
 
 
 def test_cloudflare_request_has_no_seed(monkeypatch):
@@ -159,5 +164,5 @@ def test_cloudflare_request_has_no_seed(monkeypatch):
         images.requests, "post",
         lambda url, headers=None, json=None, **k: (sent.update(b=json), Resp(content=_png(), headers={"content-type": "image/png"}))[1],
     )
-    images._fetch_cloudflare("x", 123)
+    images._fetch_cloudflare("x", 123, model="@cf/black-forest-labs/flux-1-schnell")
     assert set(sent["b"]) == {"prompt", "steps"}

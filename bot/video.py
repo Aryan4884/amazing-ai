@@ -73,5 +73,8 @@ def build_video(
     length = media.probe_duration(out)
     if length > config.HARD_MAX_VIDEO_SECONDS:
         raise RuntimeError(f"Final video is {length:.1f}s, too long for a Short")
-    log.info("Built %s (%.1fs)", out, length)
+    width, height = media.probe_video(out)
+    if (width, height) != (config.WIDTH, config.HEIGHT):
+        raise RuntimeError(f"Final video is {width}x{height}, expected {config.WIDTH}x{config.HEIGHT}")
+    log.info("Built %s (%dx%d, %.1fs)", out, width, height, length)
     return out

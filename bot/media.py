@@ -22,3 +22,15 @@ def probe_duration(path: Path) -> float:
         ]
     )
     return float(json.loads(out)["format"]["duration"])
+
+
+def probe_video(path: Path) -> tuple[int, int]:
+    """Return (width, height) of the first video stream."""
+    out = run(
+        [
+            "ffprobe", "-v", "error", "-select_streams", "v:0",
+            "-show_entries", "stream=width,height", "-of", "json", str(path),
+        ]
+    )
+    stream = json.loads(out)["streams"][0]
+    return int(stream["width"]), int(stream["height"])
