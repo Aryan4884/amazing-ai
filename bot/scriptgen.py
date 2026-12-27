@@ -15,10 +15,11 @@ Content rules
 - Exactly one surprising, TRUE, well-established fact. Prefer facts found in textbooks, major \
 encyclopedias or statements from scientific bodies. No myths, no "some say", no contested or \
 disputed claims, no numbers you are not certain of. Use "about" or "roughly" where a figure is \
-approximate. Avoid medical or financial advice and politically charged topics.
+approximate. Avoid precise statistics and 'X times more than Y' comparisons unless you are certain; \
+prefer a vivid qualitative fact. Avoid medical or financial advice and politically charged topics.
 - Structure: a hook in the first sentence (a question or startling statement, under 12 words), \
 two to four sentences that develop it, then a short closing line.
-- Total narration across all scenes: 90 to 125 words. Write for the ear: short sentences, no \
+- Total narration across all scenes: 95 to 125 words (never fewer than 90). Write for the ear: short sentences, no \
 abbreviations, symbols or emoji; write numbers and units the way they are spoken.
 - 5 to 8 scenes. Each scene has 1-2 sentences of narration and an image prompt. Read together, \
 the scene narrations form one continuous script.
