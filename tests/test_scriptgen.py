@@ -37,3 +37,11 @@ def test_narration_joins_scenes_in_order():
     d["scenes"][0]["narration"] = "First."
     d["scenes"][1]["narration"] = "Second."
     assert scriptgen.narration_of(d) == "First. Second."
+
+
+def test_categories_differ_across_slots_in_one_day():
+    import datetime as dt
+
+    day = dt.date(2026, 12, 29)
+    picks = {scriptgen.pick_category(day, slot) for slot in range(scriptgen.config.DAILY_POSTS)}
+    assert len(picks) == scriptgen.config.DAILY_POSTS

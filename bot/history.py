@@ -36,9 +36,13 @@ def save(entries: list[dict], path: Path = config.HISTORY_FILE) -> None:
     tmp.replace(path)
 
 
-def posted_today(entries: list[dict], day: str | None = None) -> bool:
+def count_on(entries: list[dict], day: str | None = None) -> int:
     day = day or today()
-    return any(e.get("date") == day for e in entries)
+    return sum(1 for e in entries if e.get("date") == day)
+
+
+def posted_today(entries: list[dict], day: str | None = None) -> bool:
+    return count_on(entries, day) > 0
 
 
 def recent_topics(entries: list[dict], n: int) -> list[str]:

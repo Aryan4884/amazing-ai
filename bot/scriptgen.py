@@ -84,9 +84,10 @@ def narration_of(draft: dict) -> str:
     return " ".join(s["narration"].strip() for s in draft["scenes"])
 
 
-def pick_category(now: dt.date | None = None) -> str:
+def pick_category(now: dt.date | None = None, slot: int = 0) -> str:
+    """Rotate through categories; `slot` (posts already made today) varies it within a day."""
     now = now or dt.date.today()
-    return config.CATEGORIES[now.toordinal() % len(config.CATEGORIES)]
+    return config.CATEGORIES[(now.toordinal() * config.DAILY_POSTS + slot) % len(config.CATEGORIES)]
 
 
 def validate(draft: dict) -> list[str]:
@@ -174,7 +175,7 @@ def _factcheck(draft: dict) -> dict:
 
 def create_script(entries: list[dict]) -> dict:
     """Generate a script, validate it, and fact-check it. Retries with feedback."""
-    category = pick_category()
+    category = pick_category(slot=history.count_on(entries))
     feedback: list[str] = []
 
     for attempt in range(1, config.MAX_SCRIPT_ATTEMPTS + 1):

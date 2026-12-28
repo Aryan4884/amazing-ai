@@ -46,9 +46,13 @@ def main(argv=None) -> int:
         return 1
 
     entries = history.load()
-    if not args.dry_run and not args.force and history.posted_today(entries):
-        log.info("Already posted today (%s); nothing to do. Use --force to override.", history.today())
-        _write_summary(["Already posted today; skipped."])
+    done = history.count_on(entries)
+    if not args.dry_run and not args.force and done >= config.DAILY_POSTS:
+        log.info(
+            "Already posted %d/%d Shorts today (%s); nothing to do. Use --force to override.",
+            done, config.DAILY_POSTS, history.today(),
+        )
+        _write_summary([f"Already posted {done}/{config.DAILY_POSTS} today; skipped."])
         return 0
 
     work = config.WORK_DIR

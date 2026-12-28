@@ -14,7 +14,7 @@ A GitHub Actions bot that posts one AI-generated "amazing fact" YouTube Short ev
 ## One-time setup
 
 ### 1. Free LLM key (pick one)
-- **Groq (default, recommended):** create a key at <https://console.groq.com/keys> (email signup, no credit card) and add it as the repo secret `GROQ_API_KEY`. Free-tier limits are per model and change over time; one Short a day uses about 3 requests.
+- **Groq (default, recommended):** create a key at <https://console.groq.com/keys> (email signup, no credit card) and add it as the repo secret `GROQ_API_KEY`. Free-tier limits are per model and change over time; each Short uses about 3 requests.
 - **Gemini:** a key from <https://aistudio.google.com/apikey> as `GEMINI_API_KEY`. Google sometimes refuses the free tier for a given project or region (HTTP 403 "free tier is not available for this project").
 
 If both keys exist Groq is used; force one with the repo variable `LLM_PROVIDER` (`groq` or `gemini`). Free-tier prompts may be used by the provider to improve its products; the bot only sends public trivia topics, never personal data.
@@ -42,7 +42,7 @@ If both keys exist Groq is used; force one with the repo variable `LLM_PROVIDER`
 
 **Always start with a dry run:** *Actions → Daily Short → Run workflow*. `dry_run` defaults to **true**: it builds the video and attaches `short.mp4` and `script.json` as a downloadable artifact without uploading anything. When you're happy, run it again with `dry_run` off and `privacy: private`, check the upload in YouTube Studio, then let the schedule take over.
 
-The schedule is `30 12 * * *` UTC (18:00 IST); change it in `.github/workflows/daily-short.yml`.
+The schedule posts **3 Shorts a day** at 03:30, 08:30 and 13:30 UTC (09:00, 14:00, 19:00 IST); change the cron lines in `.github/workflows/daily-short.yml` and the repo variable `DAILY_POSTS` (default 3) together. Each scheduled run stops once `DAILY_POSTS` Shorts exist for the current UTC day, and each uses a different topic category. Quota check: 3 uploads x 1,600 units = 4,800 of the default 10,000 daily YouTube API units.
 
 Local run:
 ```bash

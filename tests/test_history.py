@@ -30,3 +30,9 @@ def test_posted_today():
     entries = [{"date": "2026-05-05"}]
     assert history.posted_today(entries, "2026-05-05")
     assert not history.posted_today(entries, "2026-05-06")
+
+
+def test_count_on_counts_only_that_day():
+    entries = [{"date": "2026-05-05"}, {"date": "2026-05-05"}, {"date": "2026-05-06"}]
+    assert history.count_on(entries, "2026-05-05") == 2
+    assert history.count_on(entries, "2026-05-07") == 0

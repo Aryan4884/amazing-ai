@@ -34,6 +34,9 @@ FACTCHECK_GROUNDING = _env("FACTCHECK_GROUNDING", "true").lower() == "true"
 MAX_SCRIPT_ATTEMPTS = int(_env("MAX_SCRIPT_ATTEMPTS", "8"))
 HISTORY_PROMPT_SIZE = 150  # how many past topics to show the model
 
+# --- Posting ---------------------------------------------------------------
+DAILY_POSTS = max(1, int(_env("DAILY_POSTS", "3")))  # Shorts per (UTC) day; scheduled runs stop at this
+
 # --- Script limits --------------------------------------------------------
 MIN_WORDS = 72
 MAX_WORDS = 135
