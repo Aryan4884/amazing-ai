@@ -17,8 +17,17 @@ encyclopedias or statements from scientific bodies. No myths, no "some say", no 
 disputed claims, no numbers you are not certain of. Use "about" or "roughly" where a figure is \
 approximate. Avoid precise statistics and 'X times more than Y' comparisons unless you are certain; \
 prefer a vivid qualitative fact. Avoid medical or financial advice and politically charged topics.
-- Structure: a hook in the first sentence (a question or startling statement, under 12 words), \
-two to four sentences that develop it, then a short closing line.
+- THE HOOK decides whether a scroller stays, so it is the most important sentence. The first \
+sentence must be 6 to 12 words and stop the scroll in the first two seconds by using ONE of these: \
+a shocking contrast ("Your stomach dissolves itself every few days."), a direct challenge to what \
+people believe ("Everything you know about lightning is wrong."), a vivid impossible-sounding image, \
+or a question the viewer cannot help but want answered ("What happens if you fall into a black hole?"). \
+Speak straight to the viewer with "you" or "your" where natural. NEVER open with "Did you know", \
+"Today", "Here is a fact", "Let's talk about", "Welcome" or any greeting or throat-clearing. The hook \
+must be true and must be paid off by the fact, with no false clickbait.
+- Structure: the hook, then an open loop (a teaser such as "And the reason is stranger than you think") \
+only if it reads naturally, two to four sentences that develop the fact with the best detail saved for \
+late, then a punchy closing line that lands the surprise. Keep every sentence short so the pace never drops.
 - Total narration across all scenes: 95 to 125 words (never fewer than 90). Write for the ear: short sentences, no \
 abbreviations, symbols or emoji; write numbers and units the way they are spoken.
 - 5 to 8 scenes. Each scene has 1-2 sentences of narration and an image prompt. Read together, \
@@ -32,14 +41,15 @@ the narration of that scene.
 Packaging
 - topic: 2-5 word subject of the fact, e.g. "octopus hearts".
 - fact: the single core fact as one precise sentence.
-- title: curiosity-driven, under 60 characters, no hashtags, accurate (no false clickbait).
+- title: curiosity-driven and punchy, under 60 characters, no hashtags, accurate (no false clickbait). \
+Its first words should echo the hook.
 - description: two short sentences summarising the fact.
 - tags: 6 to 10 lowercase tags.
 
 Reply with a single JSON object and nothing else, shaped exactly like this example (the values \
 here only show the format):
 {"topic": "octopus hearts", "fact": "An octopus has three hearts.", "title": "Why octopuses have 3 hearts", \
-"scenes": [{"narration": "Did you know octopuses have three hearts?", "image_prompt": "A glowing \
+"scenes": [{"narration": "An octopus has three hearts, and two stop when it swims.", "image_prompt": "A glowing \
 octopus drifting in deep blue water, cinematic lighting, vertical composition"}], \
 "description": "Two short sentences.", "tags": ["octopus", "ocean", "facts"]}"""
 
@@ -90,6 +100,23 @@ def pick_category(now: dt.date | None = None, slot: int = 0) -> str:
     return config.CATEGORIES[(now.toordinal() * config.DAILY_POSTS + slot) % len(config.CATEGORIES)]
 
 
+WEAK_OPENERS = ("did you know", "today", "here is a fact", "here's a fact", "let's talk", "welcome",
+                "hello", "hi ", "hey ", "in this video", "have you ever wondered")
+
+
+def _hook_problems(first_scene: str) -> list[str]:
+    """The opening sentence must be short and must not start with a stale opener."""
+    text = first_scene.strip()
+    first = re.split(r"(?<=[.!?])\s", text, maxsplit=1)[0]
+    problems = []
+    if text.lower().startswith(WEAK_OPENERS):
+        problems.append("the hook opens with a stale phrase; start with a shocking statement or a sharp question")
+    n = len(first.split())
+    if n > 15:
+        problems.append(f"the hook sentence is {n} words; make it 6-12 punchy words")
+    return problems
+
+
 def validate(draft: dict) -> list[str]:
     """Structural checks that don't need an LLM."""
     problems = []
@@ -109,6 +136,8 @@ def validate(draft: dict) -> list[str]:
             problems.append(
                 f"narration is {n_words} words; it must be {config.MIN_WORDS}-{config.MAX_WORDS}"
             )
+    if not problems:
+        problems.extend(_hook_problems(str(scenes[0].get("narration", ""))))
     title = str(draft.get("title", "")).strip()
     if not title or len(title) > 100:
         problems.append("title is missing or longer than 100 characters")

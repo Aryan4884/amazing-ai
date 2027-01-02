@@ -185,7 +185,7 @@ def test_groq_invalid_json_400_is_an_output_error(monkeypatch):
 def _good_draft():
     return {
         "topic": "honey", "fact": "Honey never spoils.", "title": "Honey never spoils",
-        "scenes": [{"narration": " ".join(["word"] * 18), "image_prompt": "a jar of honey"} for _ in range(6)],
+        "scenes": [{"narration": "Honey never spoils. " + " ".join(["word"] * 15), "image_prompt": "a jar of honey"} for _ in range(6)],
     }
 
 

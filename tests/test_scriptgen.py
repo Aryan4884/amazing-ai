@@ -7,7 +7,7 @@ def _draft(n_scenes=6, words_per_scene=18):
         "fact": "Honey never spoils.",
         "title": "Honey never spoils",
         "scenes": [
-            {"narration": " ".join(["word"] * words_per_scene), "image_prompt": "a jar of golden honey"}
+            {"narration": "Honey never spoils. " + " ".join(["word"] * max(words_per_scene - 3, 0)), "image_prompt": "a jar of golden honey"}
             for _ in range(n_scenes)
         ],
     }
@@ -45,3 +45,10 @@ def test_categories_differ_across_slots_in_one_day():
     day = dt.date(2026, 12, 29)
     picks = {scriptgen.pick_category(day, slot) for slot in range(scriptgen.config.DAILY_POSTS)}
     assert len(picks) == scriptgen.config.DAILY_POSTS
+
+
+def test_weak_or_long_hooks_are_rejected():
+    from bot.scriptgen import _hook_problems
+    assert _hook_problems("Did you know octopuses have three hearts?")
+    assert _hook_problems("Have you ever wondered why the sky is blue and what it means for us all today?")
+    assert not _hook_problems("Your stomach dissolves itself every few days. It is true.")
