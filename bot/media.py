@@ -3,6 +3,8 @@ import json
 import subprocess
 from pathlib import Path
 
+import numpy as np
+
 
 def run(cmd: list[str], cwd: Path | None = None) -> str:
     result = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
@@ -34,3 +36,14 @@ def probe_video(path: Path) -> tuple[int, int]:
     )
     stream = json.loads(out)["streams"][0]
     return int(stream["width"]), int(stream["height"])
+
+
+def decode_mono(path: Path, sample_rate: int = 44100) -> np.ndarray:
+    """Decode any audio file to a mono float32 array."""
+    result = subprocess.run(
+        ["ffmpeg", "-v", "error", "-i", str(path), "-f", "f32le", "-ac", "1", "-ar", str(sample_rate), "-"],
+        capture_output=True,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"ffmpeg decode failed: {result.stderr.decode(errors='replace')[-500:]}")
+    return np.frombuffer(result.stdout, dtype=np.float32)

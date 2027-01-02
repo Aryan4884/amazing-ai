@@ -51,8 +51,11 @@ MAX_AUDIO_SECONDS = 55.0       # narration is sped up if it runs longer
 TAIL_SECONDS = 0.5             # silence/visual hold after the last word
 HARD_MAX_VIDEO_SECONDS = 59.0  # Shorts must stay under 60s
 
-# --- Voice (edge-tts) -----------------------------------------------------
+# --- Voice (edge-tts, gTTS as a last resort) ---------------------------------
 VOICE = _env("TTS_VOICE", "en-US-AndrewNeural")
+# Tried in rotation on retries: the service sometimes refuses one voice or one connection.
+VOICE_FALLBACKS = _models("TTS_VOICE_FALLBACKS", "en-US-GuyNeural,en-US-ChristopherNeural")
+TTS_FALLBACK_GTTS = _env("TTS_FALLBACK_GTTS", "true").lower() == "true"
 VOICE_RATE_PERCENT = int(_env("TTS_RATE_PERCENT", "0"))
 MAX_RATE_PERCENT = 35
 
@@ -69,6 +72,12 @@ POLLINATIONS_TOKEN = _env("POLLINATIONS_TOKEN", "")  # optional key from enter.p
 # If more than this many scenes fall back to a plain gradient, abort instead
 # of uploading an ugly video.
 MAX_FALLBACK_IMAGES = int(_env("MAX_FALLBACK_IMAGES", "2"))
+
+# --- Background music (generated locally: royalty-free, no downloads) -----------
+MUSIC_ENABLED = _env("MUSIC", "true").lower() == "true"
+MUSIC_GAIN_DB = float(_env("MUSIC_GAIN_DB", "-15"))        # starting level before ducking
+MUSIC_TARGET_MARGIN_DB = float(_env("MUSIC_MARGIN_DB", "20"))  # music this far below the voice
+MUSIC_MARGIN_TOLERANCE_DB = 3.0                              # remix if more than this off target
 
 # --- Captions -------------------------------------------------------------
 FONT_NAME = _env("CAPTION_FONT", "DejaVu Sans")

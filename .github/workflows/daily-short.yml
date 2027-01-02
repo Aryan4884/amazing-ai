@@ -80,6 +80,9 @@ jobs:
           GEMINI_FACTCHECK_MODEL: ${{ vars.GEMINI_FACTCHECK_MODEL }}
           FACTCHECK_GROUNDING: ${{ vars.FACTCHECK_GROUNDING }}
           TTS_VOICE: ${{ vars.TTS_VOICE }}
+          MUSIC: ${{ vars.MUSIC }}
+          MUSIC_GAIN_DB: ${{ vars.MUSIC_GAIN_DB }}
+          MUSIC_MARGIN_DB: ${{ vars.MUSIC_MARGIN_DB }}
         run: |
           args=(--privacy "$PRIVACY")
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi

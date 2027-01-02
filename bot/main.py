@@ -6,7 +6,7 @@ import os
 import shutil
 import sys
 
-from . import align, captions, config, history, images, scriptgen, video, voice, youtube
+from . import align, captions, config, history, images, music, scriptgen, video, voice, youtube
 
 log = logging.getLogger("bot")
 
@@ -78,9 +78,21 @@ def main(argv=None) -> int:
     # 4. Images
     image_paths = images.fetch_all([s["image_prompt"] for s in draft["scenes"]], work / "images")
 
-    # 5. Video
+    # 5. Background music (optional; any failure falls back to the plain voice track)
+    audio = work / "voice.mp3"
+    if config.MUSIC_ENABLED:
+        try:
+            track = music.generate(
+                duration + config.TAIL_SECONDS, draft["title"], draft.get("category", ""), work / "music.wav"
+            )
+            audio = music.mix(work / "voice.mp3", track, work / "mixed.wav")
+        except Exception as exc:  # noqa: BLE001 - never lose a video over the music
+            log.warning("Background music skipped (%s); using voice only", exc)
+            audio = work / "voice.mp3"
+
+    # 6. Video
     final = video.build_video(
-        image_paths, durations, work / "voice.mp3", work / "captions.ass", config.FINAL_VIDEO, work
+        image_paths, durations, audio, work / "captions.ass", config.FINAL_VIDEO, work
     )
 
     summary = [f"### {draft['title']}", f"Topic: {draft['topic']}  ", f"Fact: {draft['fact']}"]
@@ -90,7 +102,7 @@ def main(argv=None) -> int:
         _write_summary(summary + ["", "_Dry run: nothing uploaded._"])
         return 0
 
-    # 6. Upload + record history
+    # 7. Upload + record history
     video_id = youtube.upload(final, draft, privacy=args.privacy)
     entries.append(
         {

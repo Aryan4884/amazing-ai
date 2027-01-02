@@ -34,7 +34,9 @@ If both keys exist Groq is used; force one with the repo variable `LLM_PROVIDER`
 
 ### 3. Repo settings
 - **Settings → Actions → General → Workflow permissions**: allow *Read and write permissions* (needed to commit the history file).
-- Optional repo variables (**Settings → Secrets and variables → Actions → Variables**): `YT_PRIVACY` (default `public`), `LLM_PROVIDER`, `GROQ_MODEL` / `GEMINI_MODEL` (comma-separated lists, tried in order), `FACTCHECK_GROUNDING` (`true`/`false`, Gemini only), `TTS_VOICE`.
+- Optional repo variables (**Settings → Secrets and variables → Actions → Variables**): `YT_PRIVACY` (default `public`), `LLM_PROVIDER`, `GROQ_MODEL` / `GEMINI_MODEL` (comma-separated lists, tried in order), `FACTCHECK_GROUNDING` (`true`/`false`, Gemini only), `TTS_VOICE`, `MUSIC` (`false` disables background music), `MUSIC_GAIN_DB`, `MUSIC_MARGIN_DB`.
+
+**Background music:** every Short gets a soft ambient track generated on the fly (mood follows the topic category; no downloads, so no licensing or Content ID issues). It ducks under the narration and the bot measures the result and logs `Music sits X dB below the voice`, re-mixing if it is too loud or too quiet.
 - **Images (recommended, free):** create a free Cloudflare account (no card), copy your **Account ID** (dashboard sidebar or the Workers & Pages overview), and create an **API token** with the *Workers AI* permission (My Profile → API Tokens → Create Token → use the "Workers AI" template). Add them as secrets `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`. Cloudflare's free plan includes a daily Workers AI allowance (FLUX images cost a small fraction of it).
 - Optional secret `POLLINATIONS_TOKEN` (key from enter.pollinations.ai): removes the keyless rate limit and logo, but the free credit is small.
 
